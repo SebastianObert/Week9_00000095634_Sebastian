@@ -1,98 +1,264 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import * as FileSystem from "expo-file-system/legacy";
+import * as ImagePicker from "expo-image-picker";
+import * as MediaLibrary from "expo-media-library";
+import { useEffect, useRef, useState } from "react";
+import {
+  Alert,
+  Button,
+  Image,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+export default function Index() {
+  const [image, setImage] = useState<string | null>(null);
+  const [imageAspect, setImageAspect] = useState<number | null>(null);
+  const [webStream, setWebStream] = useState<MediaStream | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const isWeb = Platform.OS === "web";
 
-export default function HomeScreen() {
+  useEffect(() => {
+    if (videoRef.current && webStream) {
+      videoRef.current.srcObject = webStream;
+    }
+
+    return () => {
+      webStream?.getTracks().forEach((track) => track.stop());
+    };
+  }, [webStream]);
+
+  const stopWebStream = () => {
+    webStream?.getTracks().forEach((track) => track.stop());
+    setWebStream(null);
+  };
+
+  const setImageWithSize = (uri: string) => {
+    setImage(uri);
+    Image.getSize(
+      uri,
+      (width, height) => {
+        if (width > 0 && height > 0) {
+          setImageAspect(width / height);
+        } else {
+          setImageAspect(null);
+        }
+      },
+      () => setImageAspect(null),
+    );
+  };
+
+  const clearSelection = () => {
+    setImage(null);
+    setImageAspect(null);
+    stopWebStream();
+  };
+
+  // FUNGSI 1: BUKA KAMERA
+  const openCamera = async () => {
+    if (isWeb) {
+      if (!navigator?.mediaDevices?.getUserMedia) {
+        Alert.alert("Oops!", "Browser ini tidak mendukung akses kamera.");
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+        });
+        setWebStream(stream);
+      } catch (error) {
+        console.error(error);
+        Alert.alert("Oops!", "Gagal mengakses kamera di browser.");
+      }
+
+      return;
+    }
+
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert("Oops!", "Izin akses kamera dibutuhkan!");
+      return;
+    }
+
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 1,
+    });
+
+    if (!result.canceled) {
+      setImageWithSize(result.assets[0].uri);
+    }
+  };
+
+  const captureWebPhoto = () => {
+    if (!videoRef.current) {
+      return;
+    }
+
+    const video = videoRef.current;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+
+    const context = canvas.getContext("2d");
+    if (!context) {
+      Alert.alert("Gagal", "Tidak bisa memproses gambar dari kamera.");
+      return;
+    }
+
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+    setImageWithSize(dataUrl);
+    stopWebStream();
+  };
+
+  // FUNGSI 2: BUKA GALERI
+  const openGallery = async () => {
+    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!permission.granted) {
+      Alert.alert("Oops!", "Izin akses galeri dibutuhkan!");
+      return;
+    }
+
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 1,
+    });
+
+    if (!result.canceled) {
+      setImageWithSize(result.assets[0].uri);
+    }
+  };
+
+  // FUNGSI 3: SIMPAN GAMBAR KE GALERI (TUGAS MINGGU 9)
+  const saveImage = async () => {
+    if (!image) {
+      Alert.alert("Halo!", "Pilih atau foto gambar dulu sebelum disimpan ya.");
+      return;
+    }
+
+    try {
+      // 1. Minta izin untuk menyimpan ke galeri
+      const { status } = await MediaLibrary.requestPermissionsAsync();
+      if (status !== "granted") {
+        Alert.alert(
+          "Oops!",
+          "Yuna butuh izin untuk menyimpan gambar ke galeri kamu.",
+        );
+        return;
+      }
+
+      // 2. Ambil nama file dari URI gambar saat ini
+      const filename = image.split("/").pop() ?? `image-${Date.now()}.jpg`;
+      const documentDir = FileSystem.documentDirectory;
+
+      if (!documentDir) {
+        Alert.alert("Gagal", "Folder dokumen tidak tersedia di perangkat ini.");
+        return;
+      }
+
+      // 3. Buat path baru menggunakan expo-file-system (Sesuai instruksi tugas)
+      const newPath = documentDir + filename;
+
+      // 4. Copy file gambar ke directory aplikasi kita terlebih dahulu
+      await FileSystem.copyAsync({
+        from: image,
+        to: newPath,
+      });
+
+      // 5. Simpan file yang sudah di-copy ke galeri HP
+      await MediaLibrary.saveToLibraryAsync(newPath);
+
+      Alert.alert("Sukses! 🎉", "Gambar berhasil disimpan ke galeri kamu!");
+    } catch (error) {
+      console.error(error);
+      Alert.alert("Gagal", "Duh, ada error saat menyimpan gambar.");
+    }
+  };
+
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <View style={styles.container}>
+      <Text style={styles.text}>Sebastian Obert - 00000095634</Text>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+      <View style={styles.buttonContainer}>
+        <Button title="OPEN CAMERA" onPress={openCamera} />
+      </View>
+
+      <View style={styles.buttonContainer}>
+        <Button title="OPEN GALLERY" onPress={openGallery} />
+      </View>
+
+      {/* Tombol SAVE IMAGE hanya muncul kalau ada gambar yang dipilih */}
+      {image && (
+        <View style={styles.buttonContainer}>
+          <Button title="SAVE IMAGE" onPress={saveImage} color="#28a745" />
+        </View>
+      )}
+
+      {(image || webStream) && (
+        <View style={styles.buttonContainer}>
+          <Button title="CANCEL" onPress={clearSelection} color="#dc3545" />
+        </View>
+      )}
+
+      {isWeb && webStream && (
+        <View style={styles.webCameraContainer}>
+          <video ref={videoRef} autoPlay playsInline style={styles.webVideo} />
+          <View style={styles.buttonContainer}>
+            <Button title="CAPTURE" onPress={captureWebPhoto} color="#0d6efd" />
+          </View>
+        </View>
+      )}
+
+      {image && (
+        <Image
+          source={{ uri: image }}
+          style={[
+            styles.image,
+            imageAspect ? { aspectRatio: imageAspect } : null,
+          ]}
+        />
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+  container: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#f5f5f5",
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  text: {
+    marginBottom: 20,
+    fontSize: 16,
+    fontWeight: "bold",
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  buttonContainer: {
+    marginVertical: 5,
+    width: 200,
+  },
+  image: {
+    width: "90%",
+    maxWidth: 360,
+    marginTop: 20,
+    borderRadius: 10,
+    resizeMode: "cover",
+  },
+  webCameraContainer: {
+    marginTop: 20,
+    alignItems: "center",
+  },
+  webVideo: {
+    width: "90%",
+    maxWidth: 360,
+    aspectRatio: 4 / 3,
+    borderRadius: 10,
+    backgroundColor: "#000",
   },
 });
